@@ -18,8 +18,8 @@ used.
 #### Explanation
 In sampling, we choose a finite number of points to represent the analog image (reality) composed of infinite points. Sampling is linked to the amount of information you want to store; the higher the sampling, the more detail, but on the other hand, the more storage is required.
 Sampling is commonly performed uniformly, using a grid of pixels with the same size and spacing. The more pixels, the higher the spatial resolution and image quality.
-Sampling converts the analog image into an MxN matrix of points (pixels). In this exercise, we take an NxM input matrix, choose an intensity level, and group several pixels from the input image, taking the average intensity, and transform it into a single pixel in the output matrix, generating an output image with a lower sampling rate.
-The `utils.py` file stores common functionalities such as reading an image or generating an output image. `main.py` displays a simple CLI to facilitate program validation and testing. `quantization.py` receives the input matrix, calculates how to traverse the image depending on the selected intensity, and generates the output image.
+Sampling converts the analog image into an MxN matrix of points (pixels). In this exercise, we take an NxM input matrix, choose an intensity level, and group several pixels from the input image into "sub blocks" based on `block_size`, taking the average intensity, and transform it into a single pixel in the output matrix, generating an smaller output image with a lower sampling rate.
+The `sampling.py` file contains the logic to iterate through these blocks and perform the averaging. `main.py` organizes things and displays the input and output images.
 
 ### Quantization
 #### Exercise description
@@ -38,7 +38,8 @@ quantization level.
 • Do this for several different intervals.
 
 #### Explanation
-Na quantização, a amplitude de cores/valores/intensidades é transformada do infinito do mundo analógico para um número discreto de possibilidades. É a escolha da cor dentro de uma imagem, leva em conta as subcores de uma certa área e escolhe uma para definir o pixel que representa aquela área.
-Normalmente o processo é realizado tomando o valor máximo e mínimo e dividindo o intervalo em partes iguais de acordo com a quantidade possível. Quando a intensidade é representada em bits, temos ***2^n*** possibilidades para ***n*** bits. Se uma imagem é quantizada em 256 tons, são necessários 8 bits (1 byte) para cada pixel na memória.
-Juntando os dois conceitos, uma imagem pode ser representada como uma matriz de intensidades da quantização. A partir disso podemos resolver o exercício calculando para cada valor dessa matriz um novo valor pertencente a um conjunto cada vez menor de possibilidades.
-Assim como no exercício anterior, `utils.py` e `main.py` são compartilhadas, `main.py` permitindo escolher diferentes níveis de quantização que representam a diminuição da intensidade da imagem de output. `sampling.py` recebe os parâmetros e gera a imagem de output.
+In quantization, the amplitude of colors/values/intensities is transformed from the continuous analog world into a discrete number of possibilities. It involves choosing a specific value to represent a range of intensities in a certain area.
+
+Normally, the process is performed by taking the maximum and minimum values and dividing the interval into equal parts (bins) according to the desired quantity. In this implementation, we use vectorized NumPy operations to map the original 256 intensities into fewer "buckets." By using integer division (//) by the bin_size and then multiplying back, we force pixels into the nearest discrete intensity level.
+
+The quantization.py file implements this logic efficiently without explicit loops, applying the math across the entire np.array at once. main.py allows for the testing of different quantization levels (such as 2, 4, or 16 levels) to observe the effect change the image from smooth to blocky colors.
