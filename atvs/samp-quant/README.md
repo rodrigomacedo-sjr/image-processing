@@ -38,4 +38,7 @@ quantization level.
 • Do this for several different intervals.
 
 #### Explanation
-TODO
+Na quantização, a amplitude de cores/valores/intensidades é transformada do infinito do mundo analógico para um número discreto de possibilidades. É a escolha da cor dentro de uma imagem, leva em conta as subcores de uma certa área e escolhe uma para definir o pixel que representa aquela área.
+Normalmente o processo é realizado tomando o valor máximo e mínimo e dividindo o intervalo em partes iguais de acordo com a quantidade possível. Quando a intensidade é representada em bits, temos ***2^n*** possibilidades para ***n*** bits. Se uma imagem é quantizada em 256 tons, são necessários 8 bits (1 byte) para cada pixel na memória.
+Juntando os dois conceitos, uma imagem pode ser representada como uma matriz de intensidades da quantização. A partir disso podemos resolver o exercício calculando para cada valor dessa matriz um novo valor pertencente a um conjunto cada vez menor de possibilidades.
+Assim como no exercício anterior, `utils.py` e `main.py` são compartilhadas, `main.py` permitindo escolher diferentes níveis de quantização que representam a diminuição da intensidade da imagem de output. `sampling.py` recebe os parâmetros e gera a imagem de output.
