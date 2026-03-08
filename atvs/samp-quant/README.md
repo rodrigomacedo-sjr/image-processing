@@ -16,10 +16,10 @@ used.
 • Do this for several different intervals.
 
 #### Explanation
-Na amostragem, escolhemos uma quantidade finita de pontos para representar a imagem analógica (a realidade) composta de infinitos pontos. A amostragem está ligada à quantidade de informação que se deseja guardar, quanto maior a amostragem, mais detalhes, mas em contrapartida, mais armazenamento é necessário.
-A amostragem é comumente realizada de maneira uniforme, uma grade de pixels com o mesmo tamanho e espaçamento. Quanto mais pixels, maior é a resolução espacial e qualidade da imagem.
-A amostragem converte a imagem analógica em uma matriz MxN de pontos (pixels). Nesse exercício, pegamos uma matriz NxM de entrada, escolhemos um nível de intensidade e agrupamos vários pixels da imagem de entrada, pegando a média de intensidade, e transformamos eum um único pixel na matriz de output, gerando uma imagem de saída com uma amostragem menor.
-O arquivo `utils.py` armazena funcionalidades em comum como ler uma imagem ou gerar uma imagem de output. `main.py` exibe uma cli simples para facilitar a validação e teste do programa. `quantization.py` recebe a matriz de entrada, calcula como percorrer a imagem dependendo da intensidade selecionada e gera a imagem de output.
+In sampling, we choose a finite number of points to represent the analog image (reality) composed of infinite points. Sampling is linked to the amount of information you want to store; the higher the sampling, the more detail, but on the other hand, the more storage is required.
+Sampling is commonly performed uniformly, using a grid of pixels with the same size and spacing. The more pixels, the higher the spatial resolution and image quality.
+Sampling converts the analog image into an MxN matrix of points (pixels). In this exercise, we take an NxM input matrix, choose an intensity level, and group several pixels from the input image, taking the average intensity, and transform it into a single pixel in the output matrix, generating an output image with a lower sampling rate.
+The `utils.py` file stores common functionalities such as reading an image or generating an output image. `main.py` displays a simple CLI to facilitate program validation and testing. `quantization.py` receives the input matrix, calculates how to traverse the image depending on the selected intensity, and generates the output image.
 
 ### Quantization
 #### Exercise description
