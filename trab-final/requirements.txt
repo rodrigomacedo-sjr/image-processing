@@ -1,0 +1,4 @@
+opencv-python==4.13.0.92
+numpy==2.5.0
+pandas==3.0.4
+pytesseract==0.3.13

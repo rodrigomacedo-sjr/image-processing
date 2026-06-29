@@ -1,0 +1,83 @@
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+
+img = cv2.imread('img3.tif', cv2.IMREAD_GRAYSCALE)
+
+plt.figure(figsize=(8, 8))
+plt.imshow(img, cmap='gray')
+plt.xticks(np.arange(0, img.shape[1], 50))
+plt.yticks(np.arange(0, img.shape[0], 50))
+plt.xticks(rotation=45)
+plt.grid(True, color='yellow', alpha=0.3) # Grade amarela bem sutil
+plt.show()
+
+# limiarização das fissuras claras
+limiar = 0.90 * np.max(img)
+_, img_limiar = cv2.threshold(img, limiar, 255, cv2.THRESH_BINARY)
+
+# erosão para sobrar apenas pontos internos das fissuras
+kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+img_erodida = cv2.erode(img_limiar, kernel, iterations=1)
+
+# cada componente restante vira um ponto semente
+num_labels, labels = cv2.connectedComponents(img_erodida)
+pontos_semente = []
+
+for i in range(1, num_labels):
+    ys, xs = np.where(labels == i)
+    if len(xs) > 8:
+        meio = len(xs) // 2
+        pontos_semente.append((int(xs[meio]), int(ys[meio])))
+
+# limiares para que o algoritmo englobe pixels até X tons mais escuros
+# ou mais claros do que o pixel semente
+limiar_inf = 12
+limiar_sup = 12
+
+# máscara com 2 pixels extras de largura e altura
+h, w = img.shape
+
+# vizinhança de 8 pixels
+# FLOODFILL_FIXED_RANGE: compara sempre contra a semente central
+# FLOODFILL_MASK_ONLY: não pinta a imagem original, altera apenas a máscara
+flags = 8 | (255 << 8) | cv2.FLOODFILL_FIXED_RANGE | cv2.FLOODFILL_MASK_ONLY
+
+mascara_final = np.zeros_like(img)
+
+for ponto_semente in pontos_semente:
+    mascara_buffer = np.zeros((h + 2, w + 2), dtype=np.uint8)
+    pixels_inundados, _, mascara_retorno, ret_delimitador = cv2.floodFill(
+        img.copy(), mascara_buffer, ponto_semente, 255, limiar_inf, limiar_sup, flags
+    )
+    mascara_final = cv2.bitwise_or(mascara_final, mascara_retorno[1:-1, 1:-1])
+
+# Usa a máscara para extrair (recortar) apenas as fissuras da imagem original
+objeto_isolado = cv2.bitwise_and(img, img, mask=mascara_final)
+
+plt.figure(figsize=(16, 4))
+
+plt.subplot(1, 4, 1)
+plt.imshow(img, cmap='gray')
+for x, y in pontos_semente:
+    plt.plot(x, y, 'ro', markersize=4)
+plt.title(f'1. Original ({len(pontos_semente)} sementes)')
+plt.axis('off')
+
+plt.subplot(1, 4, 2)
+plt.imshow(img_erodida, cmap='gray')
+plt.title('2. Limiar + erosão')
+plt.axis('off')
+
+plt.subplot(1, 4, 3)
+plt.imshow(mascara_final, cmap='gray')
+plt.title('3. Máscara')
+plt.axis('off')
+
+plt.subplot(1, 4, 4)
+plt.imshow(objeto_isolado, cmap='gray')
+plt.title('4. Fissuras isoladas')
+plt.axis('off')
+
+plt.tight_layout()
+plt.show()

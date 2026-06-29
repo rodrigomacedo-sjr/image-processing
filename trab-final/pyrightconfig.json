@@ -1,0 +1,7 @@
+{
+  "typeCheckingMode": "off",
+  "reportMissingImports": "none",
+  "reportUnknownArgumentType": "none",
+  "reportUnknownMemberType": "none",
+  "reportUnknownVariableType": "none"
+}

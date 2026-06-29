@@ -1,0 +1,191 @@
+
+\documentclass[12pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{indentfirst}
+\geometry{margin=2.5cm}
+\setlength{\parindent}{1.0cm}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\figurename}{Figura}
+
+\begin{document}
+
+\begin{titlepage}
+\begin{center}
+\vspace*{0.7cm}
+\includegraphics[width=0.22\textwidth]{docs/logo_uel.png}\\[0.8cm]
+{\Large UNIVERSIDADE ESTADUAL DE LONDRINA}\\[0.4cm]
+{\large Ciência da Computação}\\
+{\large Processamento de Imagens - 1COP034}\\[3.5cm]
+{\LARGE Sistema de Reconhecimento de Placas Veiculares}\\[0.4cm]
+{\large Trabalho Final - 2\textsuperscript{o} Bimestre}\\[3.5cm]
+\begin{flushleft}
+Aluno: Rodrigo Macedo Silva Junior\\
+Professor: Prof. Dr. Gilberto Fernandes Jr.
+\end{flushleft}
+\vfill
+Londrina\\
+2026
+\end{center}
+\end{titlepage}
+
+\section{Introdução}
+
+O objetivo deste trabalho foi construir um pipeline de ALPR (Automatic License Plate Recognition) para localizar e ler placas veiculares brasileiras usando técnicas clássicas de PDI (Processamento Digital de Imagens). A detecção da placa foi feita sem redes neurais, usando principalmente bordas, morfologia, contornos e critérios geométricos.
+
+O sistema recebe imagens de veículos, tenta encontrar a ROI (Region of Interest) da placa, classifica o tipo de placa, segmenta possíveis caracteres, aplica OCR (Optical Character Recognition) e calcula métricas de avaliação.
+
+\section{Conjunto de dados}
+
+O conjunto de dados foi formado por imagens de placas brasileiras nos modelos antigo e Mercosul. Foram usadas imagens autorais e imagens obtidas na internet. Cada imagem possui uma anotação manual da caixa da placa no arquivo CSV (Comma-Separated Values) \texttt{inputs/anotacoes.csv}, no formato \texttt{image\_path,x,y,w,h}. O texto correto da placa fica em \texttt{inputs/gabarito.csv}.
+
+Foram reunidas 31 placas-base: 19 imagens obtidas da internet e 12 imagens autorais de rua. Para cada placa-base foi mantida a imagem original e também uma versão recortada, mais próxima da placa. No código e nos CSVs, essa segunda versão aparece como \texttt{roubada}, por ser o sufixo usado nos nomes dos arquivos. Assim, a execução final usa 62 imagens anotadas, mas elas correspondem a 31 placas diferentes. A duplicação foi usada para comparar o comportamento do pipeline em imagens completas e em imagens com menos informação ao redor da placa.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_1_original.png}
+\caption{Imagem original com a caixa manual em azul e a caixa detectada em verde.}
+\end{figure}
+
+\section{Pré-processamento}
+
+No pré-processamento, imagens muito largas são reduzidas para 900 pixels de largura, mantendo a proporção. Esse limite deixa o processamento mais estável, porque fotos muito grandes teriam bordas e contornos em uma escala diferente das imagens menores. Depois disso, a imagem é convertida para tons de cinza, passa por equalização de histograma e por suavização com filtro Gaussiano de tamanho 5x5.
+
+A conversão para cinza é usada porque a etapa de bordas trabalha com intensidade, não com a cor original dos pixels. A equalização de histograma redistribui os níveis de cinza e melhora o contraste entre regiões claras e escuras. O filtro Gaussiano faz uma média ponderada dos vizinhos, reduzindo ruídos pequenos antes da detecção de bordas. Isso é importante porque métodos baseados em gradiente, como Canny, respondem fortemente a variações bruscas de intensidade, inclusive quando essas variações são apenas ruído.
+
+Mais adiante, a ROI da placa é convertida novamente para cinza. Essa segunda conversão não é repetição da mesma etapa: a primeira prepara a imagem inteira para detectar a placa; a segunda prepara apenas o recorte da placa para binarização, componentes conexos e OCR. Entre uma etapa e outra, a escala e o conteúdo da imagem mudam bastante.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_2_pre_processada.png}
+\caption{Imagem após conversão para cinza, equalização e suavização.}
+\end{figure}
+
+\section{Detecção da placa}
+
+A detecção da placa usa o detector de bordas de Canny com limiares 110 e 260. O Canny procura descontinuidades de intensidade. No pipeline, a imagem já chega suavizada pelo filtro Gaussiano; em seguida, o Canny calcula o gradiente, afina as bordas e usa dois limiares para decidir quais pontos pertencem a uma borda. No código, 260 funciona como limiar alto, para bordas fortes, e 110 como limiar baixo, para bordas fracas que ainda podem ser mantidas quando estão ligadas a bordas fortes.
+
+Depois do Canny, é aplicado fechamento morfológico com kernel retangular 9x3. O fechamento é uma dilatação seguida de erosão. Neste caso, o kernel é mais largo do que alto para unir pequenas quebras horizontais, pois placas e caracteres formam várias bordas próximas nesse sentido. Em seguida, os contornos externos são extraídos e cada contorno vira uma caixa candidata.
+
+A justificativa é que uma placa costuma ser uma região retangular, mais larga do que alta, com muitas bordas internas causadas pelos caracteres. Por isso, o código mantém candidatos com proporção entre 1,6 e 6,0. A proporção 3,3 é usada apenas como referência ideal, porque uma placa brasileira normalmente é bem mais larga do que alta, mas pode aparecer inclinada, parcialmente recortada ou em perspectiva.
+
+Também há filtro de área relativa. Regiões menores que 0,0005 da imagem costumam ser ruído ou detalhes pequenos demais. O limite superior 0,75 ficou alto porque metade do conjunto possui versões recortadas, nas quais a placa pode ocupar boa parte da imagem. Além disso, o candidato ganha pontos quando tem densidade de bordas e quando apresenta componentes parecidos com texto. O número 7 aparece porque placas brasileiras têm 7 caracteres. Esses valores não são constantes universais; foram escolhidos por testes no conjunto anotado, tentando melhorar o resultado sem deixar o código difícil de explicar.
+
+Os limites finais de proporção, área e morfologia foram escolhidos por testes no conjunto anotado. A configuração final aumentou os acertos de ROI de 13 para 18 imagens, considerando IoU (Intersection over Union) maior ou igual a 0,5, sem aumentar muito a complexidade do código.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{outputs/deteccoes/internet_01_deteccao.png}
+\caption{Comparação entre a anotação manual e a detecção automática.}
+\end{figure}
+
+\section{Classificação da placa}
+
+A classificação entre placa antiga e placa Mercosul foi feita por uma regra de cor. O recorte da placa é convertido para HSV (Hue, Saturation, Value), e os 28\% superiores da ROI são analisados. Essa região foi escolhida porque as placas Mercosul possuem uma faixa azul na parte superior.
+
+O código considera azul os pixels com matiz entre 90 e 135, saturação acima de 40 e valor acima de 40. Quando mais de 8\% dessa faixa é azul, a placa é classificada como Mercosul. Caso contrário, é classificada como Antiga. Para medir a acurácia dessa etapa, o tipo real foi obtido a partir do padrão do gabarito: \texttt{ABC1234} para placa antiga e \texttt{ABC1D23} para Mercosul. Quando nenhuma ROI útil é encontrada, o tipo previsto fica como \texttt{Indefinida} e conta como erro nessa métrica.
+
+\section{Segmentação de caracteres}
+
+Depois de recortar a ROI da placa, a imagem é convertida para tons de cinza, suavizada com filtro 3x3 e binarizada usando Otsu. O método de Otsu escolhe automaticamente um limiar a partir do histograma da imagem, procurando separar melhor duas classes: pixels de fundo e pixels de objeto. No caso da placa, a intenção é separar caracteres escuros do fundo claro.
+
+Em seguida, é aplicada uma abertura morfológica 2x2 para remover pequenos ruídos. A abertura é uma erosão seguida de dilatação: primeiro elimina pontos muito pequenos e depois tenta preservar a forma geral dos objetos restantes.
+
+Na imagem binária, são encontrados componentes conexos usando conectividade de 8 vizinhos. Isso significa que pixels brancos ligados horizontalmente, verticalmente ou pelas diagonais recebem o mesmo rótulo. O OpenCV retorna, para cada componente, a caixa delimitadora e a área. O código então filtra componentes por altura, largura e área para manter regiões parecidas com caracteres. Depois, os candidatos são ordenados da esquerda para a direita. A segmentação por componentes conexos foi escolhida porque, depois da binarização, cada letra ou número tende a formar um grupo de pixels conectado.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_4_caracteres.png}
+\caption{Caracteres segmentados por componentes conexos.}
+\end{figure}
+
+\section{OCR}
+
+O OCR foi feito com Tesseract depois do processamento da ROI. Antes da leitura, a imagem é aumentada em 3 vezes e binarizada com Otsu. Esse aumento ajuda porque caracteres muito pequenos são mais difíceis para o OCR.
+
+O sistema combina duas ideias simples. Primeiro, tenta ler os caracteres segmentados individualmente, usando o modo PSM 10, que trata a entrada como um único caractere. Depois, tenta ler a ROI inteira com os modos PSM 7, 8 e 13, que tratam a entrada como linha, palavra ou linha bruta de texto. A leitura da ROI inteira funciona como apoio quando os caracteres não se separam bem.
+
+No final, o código escolhe o texto com tamanho e formato mais próximos de uma placa brasileira. Textos com 7 caracteres recebem preferência, e padrões parecidos com \texttt{ABC1234} ou \texttt{ABC1D23} também ganham pontos. O Tesseract foi configurado para aceitar apenas letras maiúsculas e números, pois esse é o conjunto usado nas placas brasileiras. O texto final também passa por uma limpeza, mantendo somente caracteres de \texttt{A-Z} e \texttt{0-9}.
+
+\section{Métricas}
+
+Foram calculadas quatro métricas. A acurácia por caractere foi estimada com distância de edição, para lidar com casos em que o OCR adiciona ou remove algum caractere. O total usado nessa métrica é o maior tamanho entre a placa prevista e a placa correta. As métricas são avaliadas separadamente: uma imagem pode ter OCR correto mesmo quando a caixa detectada não atinge IoU de 0,5.
+
+\begin{itemize}
+\item IoU (Intersection over Union) entre a caixa detectada e a caixa anotada manualmente;
+\item acurácia da classificação do tipo da placa, comparando Antiga ou Mercosul;
+\item acurácia por caractere, comparando a placa prevista com o gabarito;
+\item acurácia da placa completa, quando a string inteira foi identificada corretamente.
+\end{itemize}
+
+A ROI foi considerada correta quando o valor de IoU foi maior ou igual a 0,5.
+
+\section{Resultados}
+
+A execução final com 62 imagens gerou os resultados abaixo. As imagens recortadas, identificadas como grupo \texttt{roubada}, foram usadas para comparar o efeito de trabalhar com uma região mais próxima da placa.
+
+\begin{center}
+\small
+\begin{tabular}{|l|r|c|c|c|c|}
+\hline
+Grupo & Qtd. & Caractere & ROI & Tipo & Placa completa \\
+\hline
+Total & 62 & 151/434 (34,79\%) & 18/62 (29,03\%) & 34/62 (54,84\%) & 8/62 (12,90\%) \\
+\hline
+Originais & 31 & 65/217 (29,95\%) & 8/31 (25,81\%) & 13/31 (41,94\%) & 4/31 (12,90\%) \\
+\hline
+Recortadas & 31 & 86/217 (39,63\%) & 10/31 (32,26\%) & 21/31 (67,74\%) & 4/31 (12,90\%) \\
+\hline
+\end{tabular}
+\end{center}
+
+Alguns exemplos de saída aparecem na tabela abaixo. Eles mostram casos de acerto completo, erro pequeno no OCR e falha maior de detecção ou leitura. A tabela completa por imagem fica em \texttt{outputs/resultados.csv}, e o resumo das métricas fica em \texttt{outputs/resumo.csv}.
+
+\begin{center}
+\begin{tabular}{|l|l|l|r|l|}
+\hline
+Imagem & Real & Prevista & IoU & Acertou placa \\
+\hline
+internet\_01.jpg & BRA9J14 & BRA9J14 & 0,67 & sim \\
+\hline
+internet\_04\_roubada.jpg & GAY2D69 & GAY2D09 & 0,93 & não \\
+\hline
+rua\_03.jpg & MBN3J19 & FW & 0,53 & não \\
+\hline
+internet\_02.jpg & LEQ4272 & CE5 & 0,00 & não \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Erros e limitações}
+
+O método depende de contraste, nitidez e formato retangular. Ele pode errar quando a placa está muito inclinada, com reflexo, baixa resolução, sujeira, sombra forte ou quando há outros retângulos na imagem parecidos com uma placa.
+
+O OCR também pode confundir caracteres visualmente parecidos, como \texttt{O} e \texttt{0}, \texttt{I} e \texttt{1}, ou \texttt{B} e \texttt{8}. Por isso, a acurácia por caractere tende a ser mais informativa do que apenas a acurácia da placa completa.
+
+\section{Bibliotecas}
+
+O projeto usa OpenCV para abrir, tratar e salvar imagens, além de executar as operações de PDI, como Canny, morfologia, contornos e componentes conexos. O NumPy é usado porque as imagens são matrizes de pixels. O pandas lê e grava os arquivos CSV de anotação, gabarito e resultados. O pytesseract faz a ligação entre o Python e o Tesseract OCR, usado apenas na etapa final de leitura do texto.
+
+\section{Como executar}
+
+As dependências Python estão em \texttt{requirements.txt}. Também é necessário instalar o Tesseract no sistema.
+
+\begin{verbatim}
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+sudo apt install tesseract-ocr
+.venv/bin/python src/main.py
+\end{verbatim}
+
+Os resultados são salvos em \texttt{outputs/resultados.csv} e \texttt{outputs/resumo.csv}. As imagens usadas para conferência ficam em:
+
+\begin{itemize}
+\item \texttt{outputs/deteccoes/};
+\item \texttt{outputs/exemplo\_pipeline/}.
+\end{itemize}
+
+\end{document}
