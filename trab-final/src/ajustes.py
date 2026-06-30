@@ -10,7 +10,6 @@ PASTA_SAIDA = str(RAIZ / "outputs")
 # Imagens usadas para salvar exemplos do pipeline
 IMAGENS_EXEMPLO = [
     "internet_01.jpg",
-    "internet_01_roubada.jpg",
     "rua_02.jpg",
     "internet_15.jpg",
 ]
@@ -25,8 +24,8 @@ CANNY_ALTO = 260
 # Filtros geometricos para candidatos a placa
 PROPORCAO_MIN = 1.6
 PROPORCAO_MAX = 6.0
-PROPORCAO_IDEAL = 3.3
-AREA_MIN = 0.0005
+PROPORCAO_IDEAL = 3.07
+AREA_MIN = 0.001
 AREA_MAX = 0.75
 
 # Fechamento morfologico para juntar bordas proximas

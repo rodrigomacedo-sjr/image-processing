@@ -305,14 +305,24 @@ def avaliar_resultado(caixa_prevista, caixa_real, placa_prevista, placa_real):
     }
 
 
+def _letra_tipo(tipo):
+    if tipo == "Mercosul":
+        return "M"
+    if tipo == "Antiga":
+        return "A"
+    return "I"
+
+
 def _salvar_deteccao(
-    nome, original, caixa_real, caixa_prevista, placa_real, placa_prevista, iou
+    nome, original, caixa_real, caixa_prevista, placa_real, placa_prevista, tipo, iou
 ):
     base = Path(nome).stem
     imagem = desenhar_caixa(original, caixa_real, (255, 0, 0))
     imagem = desenhar_caixa(imagem, caixa_prevista, (0, 255, 0))
+    previsto = placa_prevista or "-"
     texto = (
-        f"real={limpar_placa(placa_real)}  prev={placa_prevista or '-'}  IoU={iou:.2f}"
+        f"real={limpar_placa(placa_real)}  prev={previsto}  "
+        f"IoU={iou:.2f}  tipo={_letra_tipo(tipo)}"
     )
     cv2.rectangle(imagem, (0, 0), (min(imagem.shape[1], 900), 34), (0, 0, 0), -1)
     cv2.putText(
@@ -331,14 +341,12 @@ def _salvar_etapas(
     caixa_real,
     placa_real,
     placa_prevista,
+    tipo,
     iou,
 ):
     base = Path(nome).stem
-    original_caixas = desenhar_caixa(original, caixa_real, (255, 0, 0))
-    original_caixas = desenhar_caixa(original_caixas, caixa_prevista, (0, 255, 0))
-
     salvar_imagem(
-        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_1_original.png", original_caixas
+        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_1_original.png", original
     )
     salvar_imagem(
         f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_2_pre_processada.png",
@@ -354,7 +362,10 @@ def _salvar_etapas(
     final = desenhar_caixa(original, caixa_real, (255, 0, 0))
     final = desenhar_caixa(final, caixa_prevista, (0, 255, 0))
     previsto = placa_prevista or "-"
-    texto = f"real={limpar_placa(placa_real)}  prev={previsto}  IoU={iou:.2f}"
+    texto = (
+        f"real={limpar_placa(placa_real)}  prev={previsto}  "
+        f"IoU={iou:.2f}  tipo={_letra_tipo(tipo)}"
+    )
     cv2.rectangle(final, (0, 0), (min(final.shape[1], 900), 34), (0, 0, 0), -1)
     cv2.putText(
         final, texto, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2
@@ -395,6 +406,7 @@ def processar_imagem(caminho, caixa_real, placa_real, salvar_etapas=False):
         caixa_prevista,
         placa_real,
         placa_prevista,
+        tipo,
         metricas["iou"],
     )
 
@@ -409,6 +421,7 @@ def processar_imagem(caminho, caixa_real, placa_real, salvar_etapas=False):
             caixa_real,
             placa_real,
             placa_prevista,
+            tipo,
             metricas["iou"],
         )
 

@@ -44,8 +44,17 @@ def tipo_real_da_placa(placa):
     return "Indefinida"
 
 
+def rotulo_tipo_curto(tipo):
+    if tipo == "Mercosul":
+        return "M"
+    if tipo == "Antiga":
+        return "A"
+    return "I"
+
+
 def printar_linha(resultado, largura_nome):
     placa_prevista = resultado["placa_prevista"] or "-"
+    tipo = rotulo_tipo_curto(resultado["tipo"])
     acerto_roi = "sim" if resultado["acerto_roi"] else "nao"
     acerto_tipo = "sim" if resultado["acerto_tipo"] else "nao"
     acerto_placa = "sim" if resultado["acerto_placa"] else "nao"
@@ -53,7 +62,7 @@ def printar_linha(resultado, largura_nome):
         f"{resultado['image_path']:<{largura_nome}} "
         f"{resultado['placa_real']:<8} "
         f"{placa_prevista:<9} "
-        f"{resultado['tipo']:<9} "
+        f"{tipo:^4} "
         f"{resultado['iou']:>5.2f} "
         f"{acerto_roi:^5} "
         f"{acerto_tipo:^5} "
@@ -128,10 +137,11 @@ def main():
     # Usa o maior nome de imagem para a coluna bonitinha
     largura_nome = max(16, dados["image_path"].astype(str).str.len().max())
 
-    print(
-        f"{'imagem':<{largura_nome}} {'real':<8} {'prevista':<9} {'tipo':<9} {'IoU':>5} {'ROI':^5} {'T':^5} {'placa':^7}"
+    cabecalho = (
+        f"{'imagem':<{largura_nome}} {'real':<8} {'prevista':<9} {'tipo':^4} {'IoU':>5} {'ROI':^5} {'T':^5} {'placa':^7}"
     )
-    print("-" * (largura_nome + 56))
+    print(cabecalho)
+    print("-" * len(cabecalho))
     for _, linha in dados.iterrows():
         if (
             int(linha["w"]) == 0
@@ -171,9 +181,8 @@ def main():
         return
 
     resumo = montar_resumo(resultados)
-    pd.DataFrame(resultados).to_csv(
-        f"{ajustes.PASTA_SAIDA}/resultados.csv", index=False
-    )
+    resultados_csv = pd.DataFrame(resultados).drop(columns=["total_caracteres"])
+    resultados_csv.to_csv(f"{ajustes.PASTA_SAIDA}/resultados.csv", index=False)
     pd.DataFrame(resumo).to_csv(f"{ajustes.PASTA_SAIDA}/resumo.csv", index=False)
     printar_resumo(resumo)
 
