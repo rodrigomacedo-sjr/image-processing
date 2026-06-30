@@ -46,8 +46,8 @@ Foram reunidas 31 placas-base: 19 imagens obtidas da internet e 12 imagens autor
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_1_original.png}
-\caption{Imagem original com a caixa manual em azul e a caixa detectada em verde.}
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_01_original.png}
+\caption{Imagem original usada como entrada do pipeline.}
 \end{figure}
 
 \section{Pré-processamento}
@@ -60,7 +60,7 @@ Mais adiante, a ROI da placa é convertida novamente para cinza. Essa segunda co
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_2_pre_processada.png}
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_03_pre_processada.png}
 \caption{Imagem após conversão para cinza, equalização e suavização.}
 \end{figure}
 
@@ -68,13 +68,13 @@ Mais adiante, a ROI da placa é convertida novamente para cinza. Essa segunda co
 
 A detecção da placa usa o detector de bordas de Canny com limiares 110 e 260. O Canny procura descontinuidades de intensidade. No pipeline, a imagem já chega suavizada pelo filtro Gaussiano; em seguida, o Canny calcula o gradiente, afina as bordas e usa dois limiares para decidir quais pontos pertencem a uma borda. No código, 260 funciona como limiar alto, para bordas fortes, e 110 como limiar baixo, para bordas fracas que ainda podem ser mantidas quando estão ligadas a bordas fortes.
 
-Depois do Canny, é aplicado fechamento morfológico com kernel retangular 9x3. O fechamento é uma dilatação seguida de erosão. Neste caso, o kernel é mais largo do que alto para unir pequenas quebras horizontais, pois placas e caracteres formam várias bordas próximas nesse sentido. Em seguida, os contornos externos são extraídos e cada contorno vira uma caixa candidata.
+Depois do Canny, é aplicado fechamento morfológico com kernel retangular 5x2. O fechamento é uma dilatação seguida de erosão. Neste caso, o kernel é mais largo do que alto para unir pequenas quebras horizontais, pois placas e caracteres formam várias bordas próximas nesse sentido. Em seguida, os contornos externos são extraídos e cada contorno vira uma caixa candidata.
 
-A justificativa é que uma placa costuma ser uma região retangular, mais larga do que alta, com muitas bordas internas causadas pelos caracteres. Por isso, o código mantém candidatos com proporção entre 1,6 e 6,0. A proporção 3,3 é usada apenas como referência ideal, porque uma placa brasileira normalmente é bem mais larga do que alta, mas pode aparecer inclinada, parcialmente recortada ou em perspectiva.
+A justificativa é que uma placa costuma ser uma região retangular, mais larga do que alta, com muitas bordas internas causadas pelos caracteres. Por isso, o código mantém candidatos com proporção entre 1,6 e 6,0. A proporção 3,07 é usada apenas como referência ideal, porque uma placa brasileira normalmente é bem mais larga do que alta, mas pode aparecer inclinada, parcialmente recortada ou em perspectiva.
 
-Também há filtro de área relativa. Regiões menores que 0,0005 da imagem costumam ser ruído ou detalhes pequenos demais. O limite superior 0,75 ficou alto porque metade do conjunto possui versões recortadas, nas quais a placa pode ocupar boa parte da imagem. Além disso, o candidato ganha pontos quando tem densidade de bordas e quando apresenta componentes parecidos com texto. O número 7 aparece porque placas brasileiras têm 7 caracteres. Esses valores não são constantes universais; foram escolhidos por testes no conjunto anotado, tentando melhorar o resultado sem deixar o código difícil de explicar.
+Também há filtro de área relativa. Regiões menores que 0,01 da imagem costumam ser ruído ou detalhes pequenos demais. O limite superior 0,55 ficou alto porque metade do conjunto possui versões recortadas, nas quais a placa pode ocupar boa parte da imagem. Além disso, o candidato ganha pontos quando tem densidade de bordas e quando apresenta componentes parecidos com texto. O número 7 aparece porque placas brasileiras têm 7 caracteres. Esses valores não são constantes universais; foram escolhidos por testes no conjunto anotado, tentando melhorar o resultado mas mantendo a simplicidade.
 
-Os limites finais de proporção, área e morfologia foram escolhidos por testes no conjunto anotado. A configuração final aumentou os acertos de ROI de 13 para 18 imagens, considerando IoU (Intersection over Union) maior ou igual a 0,5, sem aumentar muito a complexidade do código.
+Os limites finais de proporção, área e morfologia foram escolhidos por testes no conjunto anotado. A configuração final aumentou os acertos de ROI de 13 para 25 imagens, considerando IoU (Intersection over Union) maior ou igual a 0,5, ainda tentando manter a simplicidade.
 
 \begin{figure}[H]
 \centering
@@ -84,9 +84,9 @@ Os limites finais de proporção, área e morfologia foram escolhidos por testes
 
 \section{Classificação da placa}
 
-A classificação entre placa antiga e placa Mercosul foi feita por uma regra de cor. O recorte da placa é convertido para HSV (Hue, Saturation, Value), e os 28\% superiores da ROI são analisados. Essa região foi escolhida porque as placas Mercosul possuem uma faixa azul na parte superior.
+A classificação entre placa antiga e placa Mercosul foi feita por uma regra de cor. O recorte da placa é convertido para HSV (Hue, Saturation, Value), e os 25\% superiores da ROI são analisados. Essa região foi escolhida porque as placas Mercosul possuem uma faixa azul na parte superior.
 
-O código considera azul os pixels com matiz entre 90 e 135, saturação acima de 40 e valor acima de 40. Quando mais de 8\% dessa faixa é azul, a placa é classificada como Mercosul. Caso contrário, é classificada como Antiga. Para medir a acurácia dessa etapa, o tipo real foi obtido a partir do padrão do gabarito: \texttt{ABC1234} para placa antiga e \texttt{ABC1D23} para Mercosul. Quando nenhuma ROI útil é encontrada, o tipo previsto fica como \texttt{Indefinida} e conta como erro nessa métrica.
+O código considera azul os pixels com matiz entre 90 e 135, saturação acima de 40 e valor acima de 40. Quando mais de 5\% dessa faixa é azul, a placa é classificada como Mercosul. Caso contrário, é classificada como Antiga. Para medir a acurácia dessa etapa, o tipo real foi obtido a partir do padrão do gabarito: \texttt{ABC1234} para placa antiga e \texttt{ABC1D23} para Mercosul. Quando nenhuma ROI útil é encontrada, o tipo previsto fica como \texttt{Indefinida} e conta como erro nessa métrica.
 
 \section{Segmentação de caracteres}
 
@@ -98,7 +98,7 @@ Na imagem binária, são encontrados componentes conexos usando conectividade de
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_4_caracteres.png}
+\includegraphics[width=0.86\textwidth]{outputs/exemplo_pipeline/internet_01_10_caracteres_componentes.png}
 \caption{Caracteres segmentados por componentes conexos.}
 \end{figure}
 
@@ -133,11 +133,11 @@ A execução final com 62 imagens gerou os resultados abaixo. As imagens recorta
 \hline
 Grupo & Qtd. & Caractere & ROI & Tipo & Placa completa \\
 \hline
-Total & 62 & 151/434 (34,79\%) & 18/62 (29,03\%) & 36/62 (58,06\%) & 8/62 (12,90\%) \\
+Total & 62 & 161/434 (37,10\%) & 25/62 (40,32\%) & 37/62 (59,68\%) & 11/62 (17,74\%) \\
 \hline
-Originais & 31 & 65/217 (29,95\%) & 8/31 (25,81\%) & 15/31 (48,39\%) & 4/31 (12,90\%) \\
+Originais & 31 & 54/217 (24,88\%) & 9/31 (29,03\%) & 17/31 (54,84\%) & 3/31 (9,68\%) \\
 \hline
-Recortadas & 31 & 86/217 (39,63\%) & 10/31 (32,26\%) & 21/31 (67,74\%) & 4/31 (12,90\%) \\
+Recortadas & 31 & 107/217 (49,31\%) & 16/31 (51,61\%) & 20/31 (64,52\%) & 8/31 (25,81\%) \\
 \hline
 \end{tabular}
 \end{center}
@@ -149,13 +149,13 @@ Alguns exemplos de saída aparecem na tabela abaixo. Eles mostram casos de acert
 \hline
 Imagem & Real & Prevista & IoU & Acertou placa \\
 \hline
-internet\_01.jpg & BRA9J14 & BRA9J14 & 0,67 & sim \\
+internet\_01.jpg & BRA9J14 & BRA9J14 & 0,65 & sim \\
 \hline
-internet\_04\_roubada.jpg & GAY2D69 & GAY2D09 & 0,93 & não \\
+internet\_04\_roubada.jpg & GAY2D69 & GAY2069 & 0,96 & não \\
 \hline
-rua\_03.jpg & MBN3J19 & FW & 0,53 & não \\
+rua\_03.jpg & MBN3J19 & PHBNSEA & 0,91 & não \\
 \hline
-internet\_02.jpg & LEQ4272 & CE5 & 0,00 & não \\
+internet\_02.jpg & LEQ4272 & CC5 & 0,00 & não \\
 \hline
 \end{tabular}
 \end{center}

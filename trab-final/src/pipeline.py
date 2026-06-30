@@ -43,26 +43,31 @@ def pre_processar(imagem):
     else:
         cinza = imagem.copy()
 
+    # Equalizacao de histograma, aumenta contraste
+    # Bom para o Canny porque deixa as bordas mais visiveis
     cinza = cv2.equalizeHist(cinza)
     return cv2.GaussianBlur(cinza, (5, 5), 0)
 
 
+# Conta manchas (caracteres?) dentro de uma area candidata
 def _contar_componentes_texto(roi):
-    # Conta regioes parecidas com letras/numeros dentro de uma placa candidata
     if roi is None or roi.size == 0 or roi.shape[0] < 10 or roi.shape[1] < 20:
         return 0
 
-    # A candidata vira binaria: texto em branco, fundo escuro
-    # Depois contamos manchas com tamanho parecido com letra/numero
+    # Binariza > conta manchas com tamanho "interessante"
     cinza = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     cinza = cv2.GaussianBlur(cinza, (3, 3), 0)
     _, binaria = cv2.threshold(cinza, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    # Componente conexo = mancha branca na imagem binaria.
+    # stats guarda x, y, largura, altura e area de cada mancha.
     total_rotulos, _, stats, _ = cv2.connectedComponentsWithStats(binaria, 8)
     altura, largura = binaria.shape
     total = 0
 
+    # 0 eh fundo, comeca em 1
     for rotulo in range(1, total_rotulos):
         _, _, w, h, area = stats[rotulo]
+        # Mantem manchas com tamanho "interessante" relativo a ROi
         if h < altura * 0.25 or h > altura * 0.95:
             continue
         if w < largura * 0.01 or w > largura * 0.30:
@@ -74,8 +79,13 @@ def _contar_componentes_texto(roi):
     return total
 
 
-# Detecta a ROI da placa usando bordas e formato retangular
-def detectar_placa(imagem, pre_processada):
+# Detecta ROI da placa PDI
+# 1. Canny transforma a imagem pre-processada em mapa de bordas
+# 2. Fechamento morfologico para juntar bordas quebradas
+# 3. Contornos viram areas candidatas
+# 4. Filtros de proporcao/area removem caixas ruins
+# 5. A pontuacao escolhe melehor area candidata
+def detectar_placa(imagem, pre_processada, salvar_debug=False):
     # Canny acha bordas, morfologia junta bordas, contornos viram candidatos
     bordas = cv2.Canny(pre_processada, ajustes.CANNY_BAIXO, ajustes.CANNY_ALTO)
     kernel = cv2.getStructuringElement(
@@ -84,15 +94,19 @@ def detectar_placa(imagem, pre_processada):
     fechada = cv2.morphologyEx(
         bordas, cv2.MORPH_CLOSE, kernel, iterations=ajustes.MORFOLOGIA_ITERACOES
     )
+    # findContours segue pixels brancos conectados e devolve as fronteiras dos objetos
     contornos, _ = cv2.findContours(fechada, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     altura_img, largura_img = pre_processada.shape[:2]
     area_img = altura_img * largura_img
     melhor_caixa = None
     melhor_pontos = -1
+    candidatos_debug = []
 
-    # Testa os maiores contornos primeiro, cada contorno vira uma caixa candidata
+    # Testa os maiores contornos primeiro, cada contorno vira uma area candidata
     for contorno in sorted(contornos, key=cv2.contourArea, reverse=True)[:40]:
+        # boundingRect resume um contorno irregular em uma caixa simples
+        # Com a caixa calcula proporcao, area e ROI
         x, y, w, h = cv2.boundingRect(contorno)
         if h == 0:
             continue
@@ -104,65 +118,95 @@ def detectar_placa(imagem, pre_processada):
         if not (ajustes.AREA_MIN <= area_relativa <= ajustes.AREA_MAX):
             continue
 
-        # A melhor placa deve ter bordas, tamanho bom e texto aparente
+        # Placa boa = tem bordas, tamanho bom e texto aparente
         roi_bordas = bordas[y : y + h, x : x + w]
         densidade = cv2.countNonZero(roi_bordas) / max(1, w * h)
         distancia_proporcao = abs(proporcao - ajustes.PROPORCAO_IDEAL)
         componentes = _contar_componentes_texto(imagem[y : y + h, x : x + w])
         distancia_componentes = abs(componentes - ajustes.COMPONENTES_ESPERADOS)
-        # Mais pontos = candidato mais parecido com placa
+        # Quanto mais pontos mais parecido
+        # A nota soma sinais bons (bordas, area, texto) e tira pontos do que foge do esperado
         pontos = (
-            densidade * 2
-            + area_relativa * 5
-            - distancia_proporcao * 0.05
-            + min(componentes, 8) * ajustes.PESO_COMPONENTES
-            - distancia_componentes * ajustes.PENALIDADE_COMPONENTES
+            densidade * 2  # mais bordas e bom
+            + area_relativa * 5  # area maior e bom
+            - distancia_proporcao * 0.05  # proporcao errada e ruim
+            + min(componentes, 8) * ajustes.PESO_COMPONENTES  # mais componentes e bom
+            - distancia_componentes  # quantidade errada de componentes e ruim
+            * ajustes.PENALIDADE_COMPONENTES
+        )
+        candidatos_debug.append(
+            {
+                "caixa": (x, y, w, h),
+                "pontos": pontos,
+                "densidade": densidade,
+                "area_relativa": area_relativa,
+                "proporcao": proporcao,
+                "componentes": componentes,
+            }
         )
         if pontos > melhor_pontos:
             melhor_pontos = pontos
             melhor_caixa = (x, y, w, h)
 
-    if not melhor_caixa:
-        return None, None
+    debug = {
+        "bordas": bordas,
+        "fechada": fechada,
+        "candidatos": candidatos_debug,
+        "melhor_caixa": melhor_caixa,
+    }
 
+    if not melhor_caixa:
+        return (None, None, debug) if salvar_debug else (None, None)
+
+    # A ROI recorte da melhor caixa
     x, y, w, h = melhor_caixa
-    return melhor_caixa, imagem[y : y + h, x : x + w]
+    roi = imagem[y : y + h, x : x + w]
+    return (melhor_caixa, roi, debug) if salvar_debug else (melhor_caixa, roi)
 
 
 def classificar_tipo_placa(roi_colorida):
-    # Placa Mercosul costuma ter uma faixa azul no topo
+    # Mercosul = azul em cima
     if roi_colorida is None or roi_colorida.size == 0:
         return "Indefinida"
 
     altura = roi_colorida.shape[0]
-    faixa = roi_colorida[: max(1, int(altura * 0.28)), :]
+    faixa = roi_colorida[: max(1, int(altura * 0.25)), :]
 
-    # HSV facilita procurar cor: H e o tom, S e saturacao, V e brilho
+    # Procura cor em range com hsv (tom, saturacao, brilho)
     hsv = cv2.cvtColor(faixa, cv2.COLOR_BGR2HSV)
     azul = cv2.inRange(hsv, (90, 40, 40), (135, 255, 255))
     proporcao_azul = cv2.countNonZero(azul) / max(1, azul.size)
-    return "Mercosul" if proporcao_azul > 0.08 else "Antiga"
+    return "Mercosul" if proporcao_azul > 0.05 else "Antiga"
 
 
-# Separa possiveis letras/numeros dentro da ROI da placa
+# Separa possiveis letras/numeros dentro da ROI
+# separar caracteres escuros do fundo claro e manter manchas com tamanho "bom"
 def segmentar_caracteres(roi_colorida):
-    # Binariza a placa e separa componentes conexos com tamanho parecido com caracteres
+    # Binariza a placa e separa componentes conexos com tamanho "bom"
     if roi_colorida is None or roi_colorida.size == 0:
         return [], np.zeros((1, 1, 3), dtype=np.uint8)
 
-    # Aqui a ROI vira binaria para separar caracteres do fundo da placa
+    # ROI vira binaria para separar caracteres do fundo da placa
     cinza = cv2.cvtColor(roi_colorida, cv2.COLOR_BGR2GRAY)
     cinza = cv2.GaussianBlur(cinza, (3, 3), 0)
+    # Otsu escolhe o limiar automaticamente
+    # INV deixa caracteres como branco
+    # connectedComponentsWithStats conta os brancos
     _, binaria = cv2.threshold(cinza, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
+    # Abertura = erosao seguida de dilatacao
+    # remove pontos pequenos antes de procurar componentes
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
     binaria = cv2.morphologyEx(binaria, cv2.MORPH_OPEN, kernel)
 
+    # Cada componente e uma mancha branca conectada
+    # stats traz caixa e area de cada mancha pra aplicar filtros geometricos
     total_rotulos, rotulos, stats, _ = cv2.connectedComponentsWithStats(binaria, 8)
     altura, largura = binaria.shape
     candidatos = []
 
-    # Cada rotulo é uma mancha branca, mantem so manchas com tamanho de caractere
+    # Rotulo 0 e o fundo, 1+ sao manchas candidatas
+    # Mantemos so manchas com altura, largura e area "boas"
     for rotulo in range(1, total_rotulos):
         x, y, w, h, area = stats[rotulo]
         if h < altura * 0.35 or h > altura * 0.95:
@@ -173,12 +217,12 @@ def segmentar_caracteres(roi_colorida):
             continue
         candidatos.append((x, y, w, h, area, rotulo))
 
-    # Ordem de leitura da placa, esquerda p/ direita
+    # Le placa esquerda p/ direita
     candidatos = sorted(candidatos, key=lambda item: item[0])[:8]
     caracteres = [binaria[y : y + h, x : x + w] for x, y, w, h, _, _ in candidatos]
     imagem_rotulos = np.full((altura, largura, 3), 255, dtype=np.uint8)
 
-    # Esta imagem colorida serve so para visualizar a segmentacao no output
+    # Visualizar bonitinho no output
     cores = [
         (255, 0, 0),
         (0, 180, 0),
@@ -228,20 +272,22 @@ def _ocr(imagem, psm):
     try:
         texto = pytesseract.image_to_string(imagem, config=config, timeout=8)
     except pytesseract.TesseractNotFoundError:
-        raise SystemExit("Erro: instale o Tesseract com sudo apt install tesseract-ocr")
+        raise SystemExit("tem que baixar o tesseract")
     except (pytesseract.TesseractError, RuntimeError):
+        # normalmente é erro de roi pequeno demais
         return ""
     texto = limpar_placa(texto)
     return texto[:8] if len(texto) > 8 else texto
 
 
 def _pontuar_texto_placa(texto):
-    # Prefere textos com 7 caracteres e formato parecido com placa brasileira
+    # Prefere texto com 7 caracteres e formato de placa
     texto = limpar_placa(texto)
+    # Perde diferenca * 3 pontos
     pontos = min(len(texto), 7) - abs(len(texto) - 7) * 3
 
     if len(texto) == 7:
-        # Da pontos extras se o formato parece placa antiga ou Mercosul
+        # Da pontos extras se o formato for certinho
         antiga = texto[:3].isalpha() and texto[3:].isdigit()
         mercosul = (
             texto[:3].isalpha()
@@ -263,7 +309,7 @@ def _melhor_texto_placa(textos):
         if not texto:
             continue
         candidatos.append(texto)
-        # Se o OCR trouxe sobra, testa tambem pedacos com 7 caracteres
+        # Se OCR tem sobra, testa pedacos com 7 caracteres
         if len(texto) > 7:
             candidatos.append(texto[:7])
             candidatos.append(texto[-7:])
@@ -273,13 +319,21 @@ def _melhor_texto_placa(textos):
     return max(candidatos, key=_pontuar_texto_placa)[:7]
 
 
+# Reconhece a placa combinando tentativas de OCR
+# Tenta ler caracter separado, depois tenta ler a ROI inteira com PSMs diferentes
+# Escolhe a melhor por tamanho/formato da placa
 def reconhecer_placa(roi_colorida, caracteres):
-    # Tenta ler caracteres separados e tambem a placa inteira como apoio
     if roi_colorida is None or roi_colorida.size == 0:
         return ""
 
+    # Pega componentes e le um por um
     por_caractere = "".join(_ocr(_preparar_para_ocr(c), 10)[:1] for c in caracteres)
+
+    # Tenta ler a ROI inteira
     placa_inteira = _preparar_para_ocr(roi_colorida)
+
+    # Escolhe a melhor
+    # PSMs do Tesseract: 7 le linha, 8 le palavra, 13 usa modo mais bruto de linha
     return _melhor_texto_placa(
         [
             por_caractere,
@@ -313,6 +367,7 @@ def _letra_tipo(tipo):
     return "I"
 
 
+# Desenha output final bonitinho
 def _salvar_deteccao(
     nome, original, caixa_real, caixa_prevista, placa_real, placa_prevista, tipo, iou
 ):
@@ -331,10 +386,49 @@ def _salvar_deteccao(
     salvar_imagem(f"{ajustes.PASTA_SAIDA}/deteccoes/{base}_deteccao.png", imagem)
 
 
+def _desenhar_candidatos(imagem, candidatos, melhor_caixa):
+    visual = imagem.copy()
+    for candidato in sorted(candidatos, key=lambda item: item["pontos"], reverse=True)[
+        :12
+    ]:
+        x, y, w, h = candidato["caixa"]
+        cor = (0, 255, 0) if candidato["caixa"] == melhor_caixa else (0, 180, 255)
+        cv2.rectangle(visual, (x, y), (x + w, y + h), cor, 2)
+        cv2.putText(
+            visual,
+            f"{candidato['pontos']:.2f}",
+            (x, max(14, y - 4)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            cor,
+            1,
+        )
+    return visual
+
+
+# ROI em cinza, Otsu invertido e abertura 2x2 para deixar possiveis caracteres em branco
+def _binarizar_roi_caracteres(roi_colorida):
+    if roi_colorida is None or roi_colorida.size == 0:
+        return np.zeros((1, 1), dtype=np.uint8)
+
+    # Cinza para simplificar, n precisa de cor
+    cinza = cv2.cvtColor(roi_colorida, cv2.COLOR_BGR2GRAY)
+    # Suavizacao simples antes do Otsu
+    cinza = cv2.GaussianBlur(cinza, (3, 3), 0)
+    # Otsu escolhe o limiar, INV deixa caracteres como branco
+    _, binaria = cv2.threshold(cinza, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    # Abertura para remover ruidos pequenos sem tentar juntar letras
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
+    return cv2.morphologyEx(binaria, cv2.MORPH_OPEN, kernel)
+
+
+# Salva as imagens do passo a passo
 def _salvar_etapas(
     nome,
     original,
+    imagem_processamento,
     pre_processada,
+    debug_deteccao,
     roi,
     rotulos,
     caixa_prevista,
@@ -345,34 +439,57 @@ def _salvar_etapas(
     iou,
 ):
     base = Path(nome).stem
-    salvar_imagem(
-        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_1_original.png", original
-    )
-    salvar_imagem(
-        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_2_pre_processada.png",
-        pre_processada,
-    )
-    if roi is not None and roi.size > 0:
-        salvar_imagem(f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_3_roi.png", roi)
-    salvar_imagem(
-        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_4_caracteres.png", rotulos
-    )
+    pasta = f"{ajustes.PASTA_SAIDA}/exemplo_pipeline"
 
-    # Ultima etapa: mesma visualizacao da pasta deteccoes, mas junto do exemplo
-    final = desenhar_caixa(original, caixa_real, (255, 0, 0))
-    final = desenhar_caixa(final, caixa_prevista, (0, 255, 0))
+    # 01-03: entrada e preparacao antes da deteccao
+    salvar_imagem(f"{pasta}/{base}_01_original.png", original)
+    salvar_imagem(f"{pasta}/{base}_02_redimensionada.png", imagem_processamento)
+    salvar_imagem(f"{pasta}/{base}_03_pre_processada.png", pre_processada)
+
+    # 04-06: detalhes internos da deteccao da placa
+    if debug_deteccao:
+        salvar_imagem(f"{pasta}/{base}_04_canny_bordas.png", debug_deteccao["bordas"])
+        salvar_imagem(
+            f"{pasta}/{base}_05_fechamento_morfologico.png",
+            debug_deteccao["fechada"],
+        )
+        candidatos = _desenhar_candidatos(
+            imagem_processamento,
+            debug_deteccao["candidatos"],
+            debug_deteccao["melhor_caixa"],
+        )
+        salvar_imagem(f"{pasta}/{base}_06_candidatos_contornos.png", candidatos)
+
+    # 07: comparacao visual entre gabarito e caixa prevista
+    deteccao_sem_texto = desenhar_caixa(original, caixa_real, (255, 0, 0))
+    deteccao_sem_texto = desenhar_caixa(deteccao_sem_texto, caixa_prevista, (0, 255, 0))
+    salvar_imagem(f"{pasta}/{base}_07_deteccao_final.png", deteccao_sem_texto)
+
+    # 08-11: depois da deteccao, tudo trabalha no recorte
+    if roi is not None and roi.size > 0:
+        salvar_imagem(f"{pasta}/{base}_08_roi.png", roi)
+        salvar_imagem(
+            f"{pasta}/{base}_09_roi_binaria_otsu.png",
+            _binarizar_roi_caracteres(roi),
+        )
+    salvar_imagem(f"{pasta}/{base}_10_caracteres_componentes.png", rotulos)
+    if roi is not None and roi.size > 0:
+        salvar_imagem(
+            f"{pasta}/{base}_11_roi_preparada_ocr.png", _preparar_para_ocr(roi)
+        )
+
+    # 12: copia a deteccao e adiciona topo bonitinho
+    resultado = deteccao_sem_texto.copy()
     previsto = placa_prevista or "-"
     texto = (
         f"real={limpar_placa(placa_real)}  prev={previsto}  "
         f"IoU={iou:.2f}  tipo={_letra_tipo(tipo)}"
     )
-    cv2.rectangle(final, (0, 0), (min(final.shape[1], 900), 34), (0, 0, 0), -1)
+    cv2.rectangle(resultado, (0, 0), (min(resultado.shape[1], 900), 34), (0, 0, 0), -1)
     cv2.putText(
-        final, texto, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2
+        resultado, texto, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2
     )
-    salvar_imagem(
-        f"{ajustes.PASTA_SAIDA}/exemplo_pipeline/{base}_5_deteccao.png", final
-    )
+    salvar_imagem(f"{pasta}/{base}_12_resultado_final.png", resultado)
 
 
 # Abrir, detectar, classificar, segmentar, ler e avaliar
@@ -382,7 +499,13 @@ def processar_imagem(caminho, caixa_real, placa_real, salvar_etapas=False):
     # Detecta em uma versao menor, mas depois volta a caixa para a escala original
     imagem, escala_x, escala_y = _redimensionar(original)
     pre_processada = pre_processar(imagem)
-    caixa_menor, roi_menor = detectar_placa(imagem, pre_processada)
+    if salvar_etapas:
+        caixa_menor, roi_menor, debug_deteccao = detectar_placa(
+            imagem, pre_processada, salvar_debug=True
+        )
+    else:
+        caixa_menor, roi_menor = detectar_placa(imagem, pre_processada)
+        debug_deteccao = None
     caixa_prevista = _voltar_caixa_original(caixa_menor, escala_x, escala_y)
 
     # Usa a ROI da imagem original para preservar mais detalhe no OCR
@@ -414,7 +537,9 @@ def processar_imagem(caminho, caixa_real, placa_real, salvar_etapas=False):
         _salvar_etapas(
             caminho,
             original,
+            imagem,
             pre_processada,
+            debug_deteccao,
             roi,
             rotulos,
             caixa_prevista,

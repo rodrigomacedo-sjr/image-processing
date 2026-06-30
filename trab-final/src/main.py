@@ -12,8 +12,7 @@ def preparar_outputs():
     os.makedirs(ajustes.PASTA_SAIDA, exist_ok=True)
 
     # Limpa imagens de execucoes anteriores para nao misturar resultado velho com novo
-    pastas_geradas = ["deteccoes", "exemplo_pipeline"]
-    for nome in pastas_geradas:
+    for nome in ["deteccoes", "exemplo_pipeline"]:
         shutil.rmtree(os.path.join(ajustes.PASTA_SAIDA, nome), ignore_errors=True)
 
     for nome in ["resultados.csv", "resumo.csv"]:
@@ -23,7 +22,7 @@ def preparar_outputs():
 
 
 def grupo_da_imagem(nome):
-    return "roubada" if "_roubada" in nome else "original"
+    return "roubada" if "roubada" in nome else "original"
 
 
 def tipo_real_da_placa(placa):
@@ -52,14 +51,14 @@ def rotulo_tipo_curto(tipo):
     return "I"
 
 
-def printar_linha(resultado, largura_nome):
+def printar_linha(resultado):
     placa_prevista = resultado["placa_prevista"] or "-"
     tipo = rotulo_tipo_curto(resultado["tipo"])
     acerto_roi = "sim" if resultado["acerto_roi"] else "nao"
     acerto_tipo = "sim" if resultado["acerto_tipo"] else "nao"
     acerto_placa = "sim" if resultado["acerto_placa"] else "nao"
     print(
-        f"{resultado['image_path']:<{largura_nome}} "
+        f"{resultado['image_path']:<24} "
         f"{resultado['placa_real']:<8} "
         f"{placa_prevista:<9} "
         f"{tipo:^4} "
@@ -109,6 +108,20 @@ def montar_resumo(resultados):
     ]
 
 
+def gerar_exemplos_teste():
+    # Gera passo a passo de imagens extras sem colocar essas imagens nas metricas.
+    for item in ajustes.IMAGENS_TESTE:
+        caminho = os.path.join(ajustes.PASTA_IMAGENS, item["image_path"])
+        if not os.path.exists(caminho):
+            continue
+        processar_imagem(
+            caminho=caminho,
+            caixa_real=item["caixa"],
+            placa_real=item["placa"],
+            salvar_etapas=True,
+        )
+
+
 # fstring printa bonitinho
 # <, > alinha, ^ centraliza
 # O numero define a largura da coluna, .2f mostra numero com 2 casas
@@ -134,12 +147,8 @@ def main():
     dados = carregar_csvs()
     resultados = []
     exemplos_salvos = set()
-    # Usa o maior nome de imagem para a coluna bonitinha
-    largura_nome = max(16, dados["image_path"].astype(str).str.len().max())
 
-    cabecalho = (
-        f"{'imagem':<{largura_nome}} {'real':<8} {'prevista':<9} {'tipo':^4} {'IoU':>5} {'ROI':^5} {'T':^5} {'placa':^7}"
-    )
+    cabecalho = f"{'imagem':<24} {'real':<8} {'prevista':<9} {'tipo':^4} {'IoU':>5} {'ROI':^5} {'T':^5} {'placa':^7}"
     print(cabecalho)
     print("-" * len(cabecalho))
     for _, linha in dados.iterrows():
@@ -174,7 +183,7 @@ def main():
         if salvar_etapas:
             exemplos_salvos.add(linha["image_path"])
         resultados.append(resultado)
-        printar_linha(resultado, largura_nome)
+        printar_linha(resultado)
 
     if not resultados:
         print("Nenhuma imagem com caixa e placa preenchidas.")
@@ -185,6 +194,7 @@ def main():
     resultados_csv.to_csv(f"{ajustes.PASTA_SAIDA}/resultados.csv", index=False)
     pd.DataFrame(resumo).to_csv(f"{ajustes.PASTA_SAIDA}/resumo.csv", index=False)
     printar_resumo(resumo)
+    gerar_exemplos_teste()
 
 
 if __name__ == "__main__":
